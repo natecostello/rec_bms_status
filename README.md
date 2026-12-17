@@ -23,13 +23,28 @@ Note, this code depends a a very specific set of hardware running.  Some details
 1
 
 >>> from recq.canbus import CanBusMonitor
->>> import os
->>> os.system("sudo /sbin/ip link set can0 up type can bitrate 250000")
-0
+>>> import can
 >>> c = CanBusMonitor()
->>> c.start()
+>>> c(can.Message(arbitration_id=0x351, data=bytes.fromhex("1501F00AF00AEB00"), is_extended_id=False))
 >>> c.charge_current_limit
-70.0
->>> c.alarmBits
-'10101000 10100000 10000010 00000000'
+280.0
+>>> c.getmeasurement('rec-q-can.CVL.V')
+'27.7'
 ```
+
+`CanBusMonitor` is a python-can listener: attach it to a `can.Notifier` on a live bus, or call it with recorded frames as above.  It only reads frames and never sends any.  On the van, bring the interface up listen-only:
+
+```
+sudo /sbin/ip link set can0 up type can bitrate 250000 listen-only on
+```
+
+A value is an empty string (attribute `None`) until a frame provides it.  (Up to version 0.0.2 the numeric values read `0`; the warning and alarm bits were already empty.)  The decoder was written for the REC Q and also matches the REC 2Q for the frames it decodes: 0x351, 0x355, 0x356, 0x35A, 0x35F, 0x373 and 0x379.
+
+### Tests
+
+```
+%python3 -m pip install . pytest
+%python3 -m pytest tests
+```
+
+The tests replay frames recorded on the van (`tests/data/`).  They need no BMS, never open a CAN interface and write no files.  The two `tests/hardware_check_*.py` scripts are manual checks for the Pi with the BMS wired up; pytest does not run them.

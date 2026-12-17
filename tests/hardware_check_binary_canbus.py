@@ -1,3 +1,6 @@
+"""Manual check on the Pi with the BMS and its binary outputs wired up.
+Not run by pytest. Writes a CSV log in the current folder. The CAN interface
+is brought up listen-only: this script never sends on the bus."""
 from context import CanBusMonitor, BinaryMonitor
 from time import sleep
 import os
@@ -6,8 +9,7 @@ import can
 from can.notifier import Notifier
 
 
-os.system("sudo rm *.csv")
-os.system("sudo /sbin/ip link set can0 up type can bitrate 250000")
+os.system("sudo /sbin/ip link set can0 up type can bitrate 250000 listen-only on")
 
 
 try:

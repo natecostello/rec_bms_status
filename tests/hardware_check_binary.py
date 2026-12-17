@@ -1,3 +1,5 @@
+"""Manual check on the Pi with the BMS binary outputs wired to its GPIO pins.
+Not run by pytest. Writes a CSV log in the current folder."""
 from context import BinaryMonitor
 from time import sleep
 from instrument_logger import InstrumentLogger
