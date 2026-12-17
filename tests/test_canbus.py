@@ -232,3 +232,29 @@ def test_recording_of_an_engine_start():
     # high-resolution SOC, which the REC Q sent as zero.
     empty = [param for param in bms.parameters if not seen[param] - {''}]
     assert empty == ['rec-q-can.SOC_HR.%']
+
+
+def test_serial_number_longer_than_eight_characters_spans_two_frames():
+    bms = CanBusMonitor()
+    bms(frame('380', '41 42 43 44 45 46 47 48'))
+    assert bms.getmeasurement('rec-q-can.Serial.string') == 'ABCDEFGH'
+    bms(frame('381', '49 4A 4B 00 00 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.Serial.string') == 'ABCDEFGHIJK'
+
+
+def test_2q_serial_with_an_all_zero_second_frame():
+    bms = CanBusMonitor()
+    bms(frame('381', '00 00 00 00 00 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.Serial.string') == ''
+    bms(frame('380', '32 51 2D 33 32 38 38 00'))
+    bms(frame('381', '00 00 00 00 00 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.Serial.string') == '2Q-3288'
+
+
+def test_module_count_not_supported_is_empty():
+    bms = CanBusMonitor()
+    bms(frame('372', '01 00 FF FF FF FF 00 00'))
+    assert bms.getmeasurement('rec-q-can.Modules OK.count') == '1'
+    assert bms.getmeasurement('rec-q-can.Modules Blocking Charge.count') == ''
+    assert bms.getmeasurement('rec-q-can.Modules Blocking Discharge.count') == ''
+    assert bms.getmeasurement('rec-q-can.Modules Offline.count') == '0'

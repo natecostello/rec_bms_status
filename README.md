@@ -47,13 +47,13 @@ A value is an empty string (attribute `None`) until a frame provides it.  (Up to
 | 0x356 | `Battery Voltage.V`, `Battery Current.A`, `Battery Temp.C` |
 | 0x35A | `Alarm Bits.binary`, `Warning Bits.binary` |
 | 0x35F | `Online Capacity.AH`: the capacity that is installed and available (about rated capacity times state of health), not the charge left.  It does not follow SOC.  Up to version 0.0.4 this column was called `Remaining Capacity.AH`; CSV logs made before then use that name |
-| 0x372 | `Modules OK.count`, `Modules Blocking Charge.count`, `Modules Blocking Discharge.count`, `Modules Offline.count` |
+| 0x372 | `Modules OK.count`, `Modules Blocking Charge.count`, `Modules Blocking Discharge.count`, `Modules Offline.count`: each is left empty when the battery sends 0xFFFF (not supported) |
 | 0x373 | `Min Cell Voltage.V`, `Max Cell Voltage.V`, `Min Temperature.C`, `Max Temperature.C` |
 | 0x374 - 0x377 | `Min Cell Voltage ID.string`, `Max Cell Voltage ID.string`, `Min Temperature ID.string`, `Max Temperature ID.string`: which cell or sensor the 0x373 values belong to (the REC sends the cell number) |
 | 0x379 | `Rated Capacity.AH` |
-| 0x380 | `Serial.string` |
+| 0x380, 0x381 | `Serial.string`: the first 8 characters and the last 8, joined.  0x381 is all zeros when the serial is 8 characters or less |
 
-The REC manuals list these ids without layouts.  0x374 - 0x377 and the first field of 0x372 (modules OK) follow Victron's CAN-bus BMS protocol as implemented in [diyBMS](https://github.com/stuartpittaway/diyBMSv4ESP32/blob/master/ESPController/src/victron_canbus.cpp).  The other three 0x372 fields (blocking charge, blocking discharge, offline) are not in diyBMS: they come from a [copy of Victron's protocol guide](https://www.scribd.com/document/942009501/Document) whose byte offsets are hard to read, and every frame seen so far had zero in all three, so they are untested against a non-zero value.  No document was found for 0x380: its bytes read as the serial number (`1Q-1845`, `2Q-3288`).  0x360 and 0x381 (REC 2Q) are not decoded; both were all zeros when seen.
+The REC manuals list these ids without layouts.  The layouts for 0x35F, 0x372, 0x374 - 0x377, 0x379, 0x380 and 0x381 are from Victron's "CAN-bus BMS Protocol" document (wiki page `third_party_lithium_to_victron`, printed 2021-04-17; a [copy is on Scribd](https://www.scribd.com/document/942009501/Document)), and agree with [diyBMS](https://github.com/stuartpittaway/diyBMSv4ESP32/blob/master/ESPController/src/victron_canbus.cpp) where it implements them.  A module count the battery does not support is sent as 0xFFFF and left empty.  The last three module counts have only been seen as zero.  0x360 (REC 2Q) is not decoded: it is not in that document and was all zeros when seen.
 
 ### Tests
 
