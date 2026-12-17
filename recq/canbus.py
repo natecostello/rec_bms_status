@@ -6,24 +6,45 @@ import queue
 from threading import Thread, setprofile
 
 # For documentation of IDs see http://www.rec-bms.com/datasheet/UserManual9R_SMA.pdf
+# The 0x37x frames follow Victron's CAN-bus BMS protocol, which the REC
+# manuals list by id only. Layouts for 0x374-0x377 and the first field of
+# 0x372 (modules OK) are as in
+# https://github.com/stuartpittaway/diyBMSv4ESP32 (victron_canbus.cpp).
+# The other three 0x372 fields (blocking charge, blocking discharge,
+# offline) are not in diyBMS. They come from a copy of Victron's protocol
+# guide (https://www.scribd.com/document/942009501/Document) and are
+# untested: every frame seen so far had zero in all three.
 CHARGE_DISCHARGE_LIMITS_ID =        0x351
 SOC_SOH_ID =                        0x355
 BATTERY_VOLT_CURRENT_TEMP_ID =      0x356
 ALARM_WARNING_ID =                  0x35A
 MANUFACTURER_ID =                   0x35E
 CHEM_HWVERS_CAPACITY_SWVERS_ID =    0x35F
+# Unknown =                         0x360  (REC 2Q; all zero bytes when seen)
 # Unknown =                         0x370
+MODULE_COUNTS_ID =                  0x372
 MIN_MAX_CELL_VOLT_TEMP_ID =         0x373
-# Unknown =                         0x374
-# Unknown =                         0x375
-# Unknown =                         0x376
-# Unknown =                         0x377
+MIN_CELL_VOLT_ID_ID =               0x374
+MAX_CELL_VOLT_ID_ID =               0x375
+MIN_TEMP_ID_ID =                    0x376
+MAX_TEMP_ID_ID =                    0x377
 RATED_CAPACITY =                    0x379
-# Unknown =                         0x380
+# No document found for 0x380; the bytes read as the unit's serial number in
+# ASCII ("1Q-1845" on the REC Q in 2021, "2Q-3288" on the REC 2Q in 2026).
+SERIAL_NUMBER_ID =                  0x380
+# Unknown =                         0x381  (REC 2Q; all zero bytes when seen)
 
 KELVN_TO_C = 273 # rounded
 
-#TODO: Add latest decyphering
+
+def _text(data):
+    """ASCII text from a frame, up to the first zero byte, or None if empty.
+    Anything that would break a CSV row (commas, quotes, control and
+    non-ASCII characters) becomes an underscore."""
+    raw = bytes(data).split(b'\x00', 1)[0]
+    text = ''.join(chr(b) if 32 <= b < 127 and chr(b) not in ',"' else '_' for b in raw).strip()
+    return text or None
+
 
 class CanBusMonitor(Listener, Instrument):
 
@@ -52,6 +73,15 @@ class CanBusMonitor(Listener, Instrument):
         self.alarmBytes = None
         self.warningBits = None
         self.alarmBits = None
+        self.min_cell_voltage_id = None
+        self.max_cell_voltage_id = None
+        self.min_temperature_id = None
+        self.max_temperature_id = None
+        self.modules_ok = None
+        self.modules_blocking_charge = None
+        self.modules_blocking_discharge = None
+        self.modules_offline = None
+        self.serial_number = None
 
     @property
     def name(self) -> str:
@@ -88,7 +118,17 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Rated Capacity.AH',
             self.name + '.Remaining Capacity.AH',
             self.name + '.Warning Bits.binary',
-            self.name + '.Alarm Bits.binary']
+            self.name + '.Alarm Bits.binary',
+            # Added after the columns above so their order is unchanged.
+            self.name + '.Min Cell Voltage ID.string',
+            self.name + '.Max Cell Voltage ID.string',
+            self.name + '.Min Temperature ID.string',
+            self.name + '.Max Temperature ID.string',
+            self.name + '.Modules OK.count',
+            self.name + '.Modules Blocking Charge.count',
+            self.name + '.Modules Blocking Discharge.count',
+            self.name + '.Modules Offline.count',
+            self.name + '.Serial.string']
     
     def getmeasurement(self, name: str) -> str:
         """Required for Instrument. An empty string means no frame has
@@ -112,6 +152,15 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Remaining Capacity.AH': self.remaining_capacity,
             self.name + '.Warning Bits.binary': self.warningBits,
             self.name + '.Alarm Bits.binary': self.alarmBits,
+            self.name + '.Min Cell Voltage ID.string': self.min_cell_voltage_id,
+            self.name + '.Max Cell Voltage ID.string': self.max_cell_voltage_id,
+            self.name + '.Min Temperature ID.string': self.min_temperature_id,
+            self.name + '.Max Temperature ID.string': self.max_temperature_id,
+            self.name + '.Modules OK.count': self.modules_ok,
+            self.name + '.Modules Blocking Charge.count': self.modules_blocking_charge,
+            self.name + '.Modules Blocking Discharge.count': self.modules_blocking_discharge,
+            self.name + '.Modules Offline.count': self.modules_offline,
+            self.name + '.Serial.string': self.serial_number,
         }
         value = values.get(name)
         return '' if value is None else str(value)
@@ -142,7 +191,12 @@ class CanBusMonitor(Listener, Instrument):
         if message.arbitration_id == SOC_SOH_ID and len(message.data) >= 6:
             self.state_of_charge = int.from_bytes(message.data[0:2], 'little')
             self.state_of_health = int.from_bytes(message.data[2:4], 'little')
-            self.state_of_charge_hi_res = round(0.01 * int.from_bytes(message.data[4:6], 'little'), 2)
+            hi_res = int.from_bytes(message.data[4:6], 'little')
+            if hi_res == 0 and self.state_of_charge != 0:
+                # The REC Q and 2Q leave this field at zero: no value.
+                self.state_of_charge_hi_res = None
+            else:
+                self.state_of_charge_hi_res = round(0.01 * hi_res, 2)
 
         if message.arbitration_id == BATTERY_VOLT_CURRENT_TEMP_ID and len(message.data) >= 6:
             self.battery_voltage = round(0.01 * int.from_bytes(message.data[0:2], 'little'), 2)
@@ -155,6 +209,27 @@ class CanBusMonitor(Listener, Instrument):
             self.max_cell_voltage = round(0.001 * int.from_bytes(message.data[2:4], 'little'), 3)
             self.min_temperature = int.from_bytes(message.data[4:6], 'little') - KELVN_TO_C
             self.max_temperature = int.from_bytes(message.data[6:8], 'little') - KELVN_TO_C
+
+        if message.arbitration_id == MODULE_COUNTS_ID and len(message.data) >= 2:
+            self.modules_ok = int.from_bytes(message.data[0:2], 'little')
+            if len(message.data) >= 8:
+                self.modules_blocking_charge = int.from_bytes(message.data[2:4], 'little')
+                self.modules_blocking_discharge = int.from_bytes(message.data[4:6], 'little')
+                self.modules_offline = int.from_bytes(message.data[6:8], 'little')
+
+        # Which cell or sensor the 0x373 minimum and maximum belong to, as
+        # text chosen by the BMS (the REC sends the cell number).
+        if message.arbitration_id == MIN_CELL_VOLT_ID_ID:
+            self.min_cell_voltage_id = _text(message.data)
+        if message.arbitration_id == MAX_CELL_VOLT_ID_ID:
+            self.max_cell_voltage_id = _text(message.data)
+        if message.arbitration_id == MIN_TEMP_ID_ID:
+            self.min_temperature_id = _text(message.data)
+        if message.arbitration_id == MAX_TEMP_ID_ID:
+            self.max_temperature_id = _text(message.data)
+
+        if message.arbitration_id == SERIAL_NUMBER_ID:
+            self.serial_number = _text(message.data)
 
         if message.arbitration_id == RATED_CAPACITY and len(message.data) >= 2:
             self.rated_capacity = int.from_bytes(message.data[0:2], 'little')

@@ -38,7 +38,22 @@ Note, this code depends a a very specific set of hardware running.  Some details
 sudo /sbin/ip link set can0 up type can bitrate 250000 listen-only on
 ```
 
-A value is an empty string (attribute `None`) until a frame provides it.  (Up to version 0.0.2 the numeric values read `0`; the warning and alarm bits were already empty.)  The decoder was written for the REC Q and also matches the REC 2Q for the frames it decodes: 0x351, 0x355, 0x356, 0x35A, 0x35F, 0x373 and 0x379.
+A value is an empty string (attribute `None`) until a frame provides it.  (Up to version 0.0.2 the numeric values read `0`; the warning and alarm bits were already empty.)  The decoder was written for the REC Q and also matches the REC 2Q for the frames it decodes:
+
+| Frame | Columns |
+|---|---|
+| 0x351 | `CVL.V`, `CCL.A`, `DCL.A`, `DVL.V` |
+| 0x355 | `SOC.%`, `SOH.%`, `SOC_HR.%` (the REC Q and 2Q send zero for the high-resolution SOC; it is left empty when it is zero while `SOC.%` is not) |
+| 0x356 | `Battery Voltage.V`, `Battery Current.A`, `Battery Temp.C` |
+| 0x35A | `Alarm Bits.binary`, `Warning Bits.binary` |
+| 0x35F | `Remaining Capacity.AH` |
+| 0x372 | `Modules OK.count`, `Modules Blocking Charge.count`, `Modules Blocking Discharge.count`, `Modules Offline.count` |
+| 0x373 | `Min Cell Voltage.V`, `Max Cell Voltage.V`, `Min Temperature.C`, `Max Temperature.C` |
+| 0x374 - 0x377 | `Min Cell Voltage ID.string`, `Max Cell Voltage ID.string`, `Min Temperature ID.string`, `Max Temperature ID.string`: which cell or sensor the 0x373 values belong to (the REC sends the cell number) |
+| 0x379 | `Rated Capacity.AH` |
+| 0x380 | `Serial.string` |
+
+The REC manuals list these ids without layouts.  0x374 - 0x377 and the first field of 0x372 (modules OK) follow Victron's CAN-bus BMS protocol as implemented in [diyBMS](https://github.com/stuartpittaway/diyBMSv4ESP32/blob/master/ESPController/src/victron_canbus.cpp).  The other three 0x372 fields (blocking charge, blocking discharge, offline) are not in diyBMS: they come from a [copy of Victron's protocol guide](https://www.scribd.com/document/942009501/Document) whose byte offsets are hard to read, and every frame seen so far had zero in all three, so they are untested against a non-zero value.  No document was found for 0x380: its bytes read as the serial number (`1Q-1845`, `2Q-3288`).  0x360 and 0x381 (REC 2Q) are not decoded; both were all zeros when seen.
 
 ### Tests
 

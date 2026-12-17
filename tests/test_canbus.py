@@ -60,6 +60,15 @@ def test_columns_keep_their_order():
         'rec-q-can.Remaining Capacity.AH',
         'rec-q-can.Warning Bits.binary',
         'rec-q-can.Alarm Bits.binary',
+        'rec-q-can.Min Cell Voltage ID.string',
+        'rec-q-can.Max Cell Voltage ID.string',
+        'rec-q-can.Min Temperature ID.string',
+        'rec-q-can.Max Temperature ID.string',
+        'rec-q-can.Modules OK.count',
+        'rec-q-can.Modules Blocking Charge.count',
+        'rec-q-can.Modules Blocking Discharge.count',
+        'rec-q-can.Modules Offline.count',
+        'rec-q-can.Serial.string',
     ]
 
 
@@ -79,6 +88,60 @@ def test_2q_soc():
     bms(frame('355', '45 00 63 00 00 00'))
     assert bms.getmeasurement('rec-q-can.SOC.%') == '69'
     assert bms.getmeasurement('rec-q-can.SOH.%') == '99'
+    # The 2Q leaves the high-resolution SOC at zero: blank, not 0.0.
+    assert bms.getmeasurement('rec-q-can.SOC_HR.%') == ''
+
+
+def test_high_resolution_soc_is_decoded_when_sent():
+    bms = CanBusMonitor()
+    bms(frame('355', '45 00 63 00 0B 1B'))  # 0x1B0B = 6923 -> 69.23 %
+    assert bms.getmeasurement('rec-q-can.SOC_HR.%') == '69.23'
+    bms(frame('355', '00 00 63 00 00 00'))  # an empty battery really is 0.0
+    assert bms.getmeasurement('rec-q-can.SOC_HR.%') == '0.0'
+
+
+def test_2q_cell_and_sensor_ids():
+    bms = CanBusMonitor()
+    bms(frame('374', '36 00 00 00 00 00 00 00'))
+    bms(frame('375', '31 00 00 00 00 00 00 00'))
+    bms(frame('376', '32 00 00 00 00 00 00 00'))
+    bms(frame('377', '33 00 00 00 00 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.Min Cell Voltage ID.string') == '6'
+    assert bms.getmeasurement('rec-q-can.Max Cell Voltage ID.string') == '1'
+    assert bms.getmeasurement('rec-q-can.Min Temperature ID.string') == '2'
+    assert bms.getmeasurement('rec-q-can.Max Temperature ID.string') == '3'
+
+
+def test_id_text_cannot_break_a_csv_row():
+    bms = CanBusMonitor()
+    bms(frame('374', '62 30 2C 22 6D 33 FF 00'))  # b0,"m3 then a non-ASCII byte
+    assert bms.getmeasurement('rec-q-can.Min Cell Voltage ID.string') == 'b0__m3_'
+    bms(frame('374', '00 00 00 00 00 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.Min Cell Voltage ID.string') == ''
+
+
+def test_2q_module_counts():
+    bms = CanBusMonitor()
+    bms(frame('372', '01 00 00 00 00 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.Modules OK.count') == '1'
+    assert bms.getmeasurement('rec-q-can.Modules Blocking Charge.count') == '0'
+    assert bms.getmeasurement('rec-q-can.Modules Blocking Discharge.count') == '0'
+    assert bms.getmeasurement('rec-q-can.Modules Offline.count') == '0'
+
+
+def test_module_count_frame_with_only_the_first_field():
+    bms = CanBusMonitor()
+    bms(frame('372', '08 00'))
+    assert bms.getmeasurement('rec-q-can.Modules OK.count') == '8'
+    assert bms.getmeasurement('rec-q-can.Modules Offline.count') == ''
+
+
+def test_serial_number():
+    bms = CanBusMonitor()
+    bms(frame('380', '32 51 2D 33 32 38 38 00'))
+    assert bms.getmeasurement('rec-q-can.Serial.string') == '2Q-3288'
+    bms(frame('380', '31 51 2D 31 38 34 35 00'))
+    assert bms.getmeasurement('rec-q-can.Serial.string') == '1Q-1845'
 
 
 def test_2q_voltage_current_temperature():
@@ -163,5 +226,9 @@ def test_recording_of_an_engine_start():
     assert max(numbers('rec-q-can.Max Cell Voltage.V')) == 3.267
     assert numbers('rec-q-can.Rated Capacity.AH') == [560.0]
     assert numbers('rec-q-can.Remaining Capacity.AH') == [558.0]
-    # Every column got a value from this recording.
-    assert all(seen[param] - {''} for param in bms.parameters)
+    assert seen['rec-q-can.Serial.string'] - {''} == {'1Q-1845'}
+    assert seen['rec-q-can.Modules OK.count'] - {''} == {'1'}
+    # Every column got a value from this recording, except the
+    # high-resolution SOC, which the REC Q sent as zero.
+    empty = [param for param in bms.parameters if not seen[param] - {''}]
+    assert empty == ['rec-q-can.SOC_HR.%']
