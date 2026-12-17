@@ -7,8 +7,13 @@ from threading import Thread, setprofile
 
 # For documentation of IDs see http://www.rec-bms.com/datasheet/UserManual9R_SMA.pdf
 # The 0x37x frames follow Victron's CAN-bus BMS protocol, which the REC
-# manuals list by id only. Layouts for 0x372 and 0x374-0x377 are as in
+# manuals list by id only. Layouts for 0x374-0x377 and the first field of
+# 0x372 (modules OK) are as in
 # https://github.com/stuartpittaway/diyBMSv4ESP32 (victron_canbus.cpp).
+# The other three 0x372 fields (blocking charge, blocking discharge,
+# offline) are not in diyBMS. They come from a copy of Victron's protocol
+# guide (https://www.scribd.com/document/942009501/Document) and are
+# untested: every frame seen so far had zero in all three.
 CHARGE_DISCHARGE_LIMITS_ID =        0x351
 SOC_SOH_ID =                        0x355
 BATTERY_VOLT_CURRENT_TEMP_ID =      0x356

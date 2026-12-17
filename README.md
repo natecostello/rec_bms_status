@@ -43,7 +43,7 @@ A value is an empty string (attribute `None`) until a frame provides it.  (Up to
 | Frame | Columns |
 |---|---|
 | 0x351 | `CVL.V`, `CCL.A`, `DCL.A`, `DVL.V` |
-| 0x355 | `SOC.%`, `SOH.%`, `SOC_HR.%` (the REC Q and 2Q send zero for the high-resolution SOC; it is then left empty) |
+| 0x355 | `SOC.%`, `SOH.%`, `SOC_HR.%` (the REC Q and 2Q send zero for the high-resolution SOC; it is left empty when it is zero while `SOC.%` is not) |
 | 0x356 | `Battery Voltage.V`, `Battery Current.A`, `Battery Temp.C` |
 | 0x35A | `Alarm Bits.binary`, `Warning Bits.binary` |
 | 0x35F | `Remaining Capacity.AH` |
@@ -53,7 +53,7 @@ A value is an empty string (attribute `None`) until a frame provides it.  (Up to
 | 0x379 | `Rated Capacity.AH` |
 | 0x380 | `Serial.string` |
 
-The REC manuals list these ids without layouts.  0x372 and 0x374 - 0x377 follow Victron's CAN-bus BMS protocol as implemented in [diyBMS](https://github.com/stuartpittaway/diyBMSv4ESP32/blob/master/ESPController/src/victron_canbus.cpp).  No document was found for 0x380: its bytes read as the serial number (`1Q-1845`, `2Q-3288`).  0x360 and 0x381 (REC 2Q) are not decoded; both were all zeros when seen.
+The REC manuals list these ids without layouts.  0x374 - 0x377 and the first field of 0x372 (modules OK) follow Victron's CAN-bus BMS protocol as implemented in [diyBMS](https://github.com/stuartpittaway/diyBMSv4ESP32/blob/master/ESPController/src/victron_canbus.cpp).  The other three 0x372 fields (blocking charge, blocking discharge, offline) are not in diyBMS: they come from a [copy of Victron's protocol guide](https://www.scribd.com/document/942009501/Document) whose byte offsets are hard to read, and every frame seen so far had zero in all three, so they are untested against a non-zero value.  No document was found for 0x380: its bytes read as the serial number (`1Q-1845`, `2Q-3288`).  0x360 and 0x381 (REC 2Q) are not decoded; both were all zeros when seen.
 
 ### Tests
 
