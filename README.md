@@ -38,7 +38,7 @@ Note, this code depends a a very specific set of hardware running.  Some details
 sudo /sbin/ip link set can0 up type can bitrate 250000 listen-only on
 ```
 
-A value is an empty string (attribute `None`) until a frame provides it.  (Up to version 0.0.2 these read `0`.)  The decoder was written for the REC Q and also matches the REC 2Q for the frames it decodes: 0x351, 0x355, 0x356, 0x35A, 0x35F, 0x373 and 0x379.
+A value is an empty string (attribute `None`) until a frame provides it.  (Up to version 0.0.2 the numeric values read `0`; the warning and alarm bits were already empty.)  The decoder was written for the REC Q and also matches the REC 2Q for the frames it decodes: 0x351, 0x355, 0x356, 0x35A, 0x35F, 0x373 and 0x379.
 
 ### Tests
 
