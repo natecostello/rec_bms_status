@@ -6,21 +6,21 @@ import queue
 from threading import Thread, setprofile
 
 # For documentation of IDs see http://www.rec-bms.com/datasheet/UserManual9R_SMA.pdf
-# The 0x37x frames follow Victron's CAN-bus BMS protocol, which the REC
-# manuals list by id only. Layouts for 0x374-0x377 and the first field of
-# 0x372 (modules OK) are as in
-# https://github.com/stuartpittaway/diyBMSv4ESP32 (victron_canbus.cpp).
-# The other three 0x372 fields (blocking charge, blocking discharge,
-# offline) are not in diyBMS. They come from a copy of Victron's protocol
-# guide (https://www.scribd.com/document/942009501/Document) and are
-# untested: every frame seen so far had zero in all three.
+# The 0x35F and 0x37x-0x38x frames follow Victron's "CAN-bus BMS Protocol"
+# (wiki page third_party_lithium_to_victron, printed 2021-04-17; a copy is
+# at https://www.scribd.com/document/942009501/Document). The REC manuals
+# list these ids without layouts. That document gives: 0x35F online
+# capacity, 0x372 the four module counts (0xFFFF = not supported),
+# 0x374-0x377 the cell and temperature id strings, 0x379 installed
+# capacity, 0x380 and 0x381 the two halves of the serial number.
 CHARGE_DISCHARGE_LIMITS_ID =        0x351
 SOC_SOH_ID =                        0x355
 BATTERY_VOLT_CURRENT_TEMP_ID =      0x356
 ALARM_WARNING_ID =                  0x35A
 MANUFACTURER_ID =                   0x35E
 CHEM_HWVERS_CAPACITY_SWVERS_ID =    0x35F
-# Unknown =                         0x360  (REC 2Q; all zero bytes when seen)
+# Unknown =                         0x360  (REC 2Q; all zero bytes when seen;
+#                                          not in the 2021 Victron document)
 # Unknown =                         0x370
 MODULE_COUNTS_ID =                  0x372
 MIN_MAX_CELL_VOLT_TEMP_ID =         0x373
@@ -29,12 +29,19 @@ MAX_CELL_VOLT_ID_ID =               0x375
 MIN_TEMP_ID_ID =                    0x376
 MAX_TEMP_ID_ID =                    0x377
 RATED_CAPACITY =                    0x379
-# No document found for 0x380; the bytes read as the unit's serial number in
-# ASCII ("1Q-1845" on the REC Q in 2021, "2Q-3288" on the REC 2Q in 2026).
+# Serial number: first 8 characters in 0x380, last 8 in 0x381 (all zeros
+# when the serial is 8 characters or less, as on the REC Q and 2Q).
 SERIAL_NUMBER_ID =                  0x380
-# Unknown =                         0x381  (REC 2Q; all zero bytes when seen)
+SERIAL_NUMBER_REST_ID =             0x381
 
 KELVN_TO_C = 273 # rounded
+
+
+def _count(two_bytes):
+    """A module count, or None for 0xFFFF, which the protocol uses for a
+    field the battery does not support."""
+    value = int.from_bytes(two_bytes, 'little')
+    return None if value == 0xFFFF else value
 
 
 def _text(data):
@@ -82,6 +89,8 @@ class CanBusMonitor(Listener, Instrument):
         self.modules_blocking_discharge = None
         self.modules_offline = None
         self.serial_number = None
+        self._serial_first = None
+        self._serial_rest = None
 
     @property
     def name(self) -> str:
@@ -211,11 +220,11 @@ class CanBusMonitor(Listener, Instrument):
             self.max_temperature = int.from_bytes(message.data[6:8], 'little') - KELVN_TO_C
 
         if message.arbitration_id == MODULE_COUNTS_ID and len(message.data) >= 2:
-            self.modules_ok = int.from_bytes(message.data[0:2], 'little')
+            self.modules_ok = _count(message.data[0:2])
             if len(message.data) >= 8:
-                self.modules_blocking_charge = int.from_bytes(message.data[2:4], 'little')
-                self.modules_blocking_discharge = int.from_bytes(message.data[4:6], 'little')
-                self.modules_offline = int.from_bytes(message.data[6:8], 'little')
+                self.modules_blocking_charge = _count(message.data[2:4])
+                self.modules_blocking_discharge = _count(message.data[4:6])
+                self.modules_offline = _count(message.data[6:8])
 
         # Which cell or sensor the 0x373 minimum and maximum belong to, as
         # text chosen by the BMS (the REC sends the cell number).
@@ -228,8 +237,16 @@ class CanBusMonitor(Listener, Instrument):
         if message.arbitration_id == MAX_TEMP_ID_ID:
             self.max_temperature_id = _text(message.data)
 
+        # The two halves are joined as they arrive. The protocol calls the
+        # serial complete only once 0x381 has been received; this does not
+        # wait for it, so that a BMS which never sends 0x381 still shows
+        # its serial.
         if message.arbitration_id == SERIAL_NUMBER_ID:
-            self.serial_number = _text(message.data)
+            self._serial_first = _text(message.data)
+        if message.arbitration_id == SERIAL_NUMBER_REST_ID:
+            self._serial_rest = _text(message.data)
+        if message.arbitration_id in (SERIAL_NUMBER_ID, SERIAL_NUMBER_REST_ID):
+            self.serial_number = ((self._serial_first or '') + (self._serial_rest or '')) or None
 
         if message.arbitration_id == RATED_CAPACITY and len(message.data) >= 2:
             self.rated_capacity = int.from_bytes(message.data[0:2], 'little')
