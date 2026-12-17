@@ -47,7 +47,7 @@ A value is an empty string (attribute `None`) until a frame provides it.  (Up to
 | 0x356 | `Battery Voltage.V`, `Battery Current.A`, `Battery Temp.C` |
 | 0x35A | `Alarm Bits.binary`, `Warning Bits.binary` |
 | 0x35F | `Online Capacity.AH`: the capacity that is installed and available (about rated capacity times state of health), not the charge left.  It does not follow SOC.  Up to version 0.0.4 this column was called `Remaining Capacity.AH`; CSV logs made before then use that name |
-| 0x372 | `Modules OK.count`, `Modules Blocking Charge.count`, `Modules Blocking Discharge.count`, `Modules Offline.count` |
+| 0x372 | `Modules OK.count`, `Modules Blocking Charge.count`, `Modules Blocking Discharge.count`, `Modules Offline.count`: each is left empty when the battery sends 0xFFFF (not supported) |
 | 0x373 | `Min Cell Voltage.V`, `Max Cell Voltage.V`, `Min Temperature.C`, `Max Temperature.C` |
 | 0x374 - 0x377 | `Min Cell Voltage ID.string`, `Max Cell Voltage ID.string`, `Min Temperature ID.string`, `Max Temperature ID.string`: which cell or sensor the 0x373 values belong to (the REC sends the cell number) |
 | 0x379 | `Rated Capacity.AH` |
