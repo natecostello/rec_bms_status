@@ -29,26 +29,29 @@ class CanBusMonitor(Listener, Instrument):
 
     def __init__(self):
 
-        self.charge_voltage_limit = 0
-        self.charge_current_limit = 0
-        self.discharge_current_limit = 0
-        self.discharge_voltage_limit = 0
-        self.state_of_charge = 0
-        self.state_of_health = 0
-        self.state_of_charge_hi_res = 0
-        self.battery_voltage = 0
-        self.battery_current = 0
-        self.battery_temperature = 0
-        self.min_cell_voltage = 0
-        self.max_cell_voltage = 0
-        self.min_temperature = 0
-        self.max_temperature = 0
-        self.rated_capacity = 0
-        self.remaining_capacity = 0
-        self.warningBytes = 0
-        self.alarmBytes = 0
-        self.warningBits = ''
-        self.alarmBits = ''
+        # Every value is None until a frame provides it. None is written as
+        # an empty string by getmeasurement, so a log never shows a 0 that
+        # the BMS did not send.
+        self.charge_voltage_limit = None
+        self.charge_current_limit = None
+        self.discharge_current_limit = None
+        self.discharge_voltage_limit = None
+        self.state_of_charge = None
+        self.state_of_health = None
+        self.state_of_charge_hi_res = None
+        self.battery_voltage = None
+        self.battery_current = None
+        self.battery_temperature = None
+        self.min_cell_voltage = None
+        self.max_cell_voltage = None
+        self.min_temperature = None
+        self.max_temperature = None
+        self.rated_capacity = None
+        self.remaining_capacity = None
+        self.warningBytes = None
+        self.alarmBytes = None
+        self.warningBits = None
+        self.alarmBits = None
 
     @property
     def name(self) -> str:
@@ -88,43 +91,30 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Alarm Bits.binary']
     
     def getmeasurement(self, name: str) -> str:
-        """Required for Instrument"""
-        if (name == self.name + '.CVL.V'):
-            return str(self.charge_voltage_limit)
-        if (name == self.name + '.CCL.A'):
-            return str(self.charge_current_limit)
-        if (name == self.name + '.DVL.V'):
-            return str(self.discharge_voltage_limit)
-        if (name == self.name + '.DCL.A'):
-            return str(self.discharge_current_limit)
-        if (name == self.name + '.SOC.%'):
-            return str(self.state_of_charge)
-        if (name == self.name + '.SOH.%'):
-            return str(self.state_of_health)
-        if (name == self.name + '.SOC_HR.%'):
-            return str(self.state_of_charge_hi_res)
-        if (name == self.name + '.Battery Voltage.V'):
-            return str(self.battery_voltage)
-        if (name == self.name + '.Battery Current.A'):
-            return str(self.battery_current)
-        if (name == self.name + '.Battery Temp.C'):
-            return str(self.battery_temperature)
-        if (name == self.name + '.Min Cell Voltage.V'):
-            return str(self.min_cell_voltage)
-        if (name == self.name + '.Max Cell Voltage.V'):
-            return str(self.max_cell_voltage)
-        if (name == self.name + '.Min Temperature.C'):
-            return str(self.min_temperature)
-        if (name == self.name + '.Max Temperature.C'):
-            return str(self.max_temperature)
-        if (name == self.name + '.Rated Capacity.AH'):
-            return str(self.rated_capacity)
-        if (name == self.name + '.Remaining Capacity.AH'):
-            return str(self.remaining_capacity)
-        if (name == self.name + '.Warning Bits.binary'):
-            return str(self.warningBits)
-        if (name == self.name + '.Alarm Bits.binary'):
-            return str(self.alarmBits)
+        """Required for Instrument. An empty string means no frame has
+        provided the value yet."""
+        values = {
+            self.name + '.CVL.V': self.charge_voltage_limit,
+            self.name + '.CCL.A': self.charge_current_limit,
+            self.name + '.DVL.V': self.discharge_voltage_limit,
+            self.name + '.DCL.A': self.discharge_current_limit,
+            self.name + '.SOC.%': self.state_of_charge,
+            self.name + '.SOH.%': self.state_of_health,
+            self.name + '.SOC_HR.%': self.state_of_charge_hi_res,
+            self.name + '.Battery Voltage.V': self.battery_voltage,
+            self.name + '.Battery Current.A': self.battery_current,
+            self.name + '.Battery Temp.C': self.battery_temperature,
+            self.name + '.Min Cell Voltage.V': self.min_cell_voltage,
+            self.name + '.Max Cell Voltage.V': self.max_cell_voltage,
+            self.name + '.Min Temperature.C': self.min_temperature,
+            self.name + '.Max Temperature.C': self.max_temperature,
+            self.name + '.Rated Capacity.AH': self.rated_capacity,
+            self.name + '.Remaining Capacity.AH': self.remaining_capacity,
+            self.name + '.Warning Bits.binary': self.warningBits,
+            self.name + '.Alarm Bits.binary': self.alarmBits,
+        }
+        value = values.get(name)
+        return '' if value is None else str(value)
 
 
     def on_message_received(self, msg):
@@ -142,37 +132,39 @@ class CanBusMonitor(Listener, Instrument):
 
 
     def translateMessageAndUpdate(self, message):
-        if message.arbitration_id == CHARGE_DISCHARGE_LIMITS_ID:
+        # A frame shorter than its layout is ignored rather than half-decoded.
+        if message.arbitration_id == CHARGE_DISCHARGE_LIMITS_ID and len(message.data) >= 8:
             self.charge_voltage_limit = round(0.1 * int.from_bytes(message.data[0:2], 'little'), 1)
             self.charge_current_limit = round(0.1 * int.from_bytes(message.data[2:4], 'little'), 1)
             self.discharge_current_limit = round(0.1 * int.from_bytes(message.data[4:6], 'little'), 1)
             self.discharge_voltage_limit = round(0.1 * int.from_bytes(message.data[6:8], 'little'), 1)
-            
-        if message.arbitration_id == SOC_SOH_ID:
+
+        if message.arbitration_id == SOC_SOH_ID and len(message.data) >= 6:
             self.state_of_charge = int.from_bytes(message.data[0:2], 'little')
             self.state_of_health = int.from_bytes(message.data[2:4], 'little')
             self.state_of_charge_hi_res = round(0.01 * int.from_bytes(message.data[4:6], 'little'), 2)
-                
-        if message.arbitration_id == BATTERY_VOLT_CURRENT_TEMP_ID:
+
+        if message.arbitration_id == BATTERY_VOLT_CURRENT_TEMP_ID and len(message.data) >= 6:
             self.battery_voltage = round(0.01 * int.from_bytes(message.data[0:2], 'little'), 2)
             self.battery_current = round(0.1 * int.from_bytes(message.data[2:4], 'little', signed=True), 1)
-            self.battery_temperature = round(0.1 * int.from_bytes(message.data[4:6], 'little'), 1)
-            
-        if message.arbitration_id == MIN_MAX_CELL_VOLT_TEMP_ID:
+            # Signed, like the current: below 0 C an unsigned read gives about 6550 C.
+            self.battery_temperature = round(0.1 * int.from_bytes(message.data[4:6], 'little', signed=True), 1)
+
+        if message.arbitration_id == MIN_MAX_CELL_VOLT_TEMP_ID and len(message.data) >= 8:
             self.min_cell_voltage = round(0.001 * int.from_bytes(message.data[0:2], 'little'), 3)
             self.max_cell_voltage = round(0.001 * int.from_bytes(message.data[2:4], 'little'), 3)
             self.min_temperature = int.from_bytes(message.data[4:6], 'little') - KELVN_TO_C
             self.max_temperature = int.from_bytes(message.data[6:8], 'little') - KELVN_TO_C
-            
-        if message.arbitration_id == RATED_CAPACITY:
+
+        if message.arbitration_id == RATED_CAPACITY and len(message.data) >= 2:
             self.rated_capacity = int.from_bytes(message.data[0:2], 'little')
             if self.rated_capacity > 250:
                 self.rated_capacity += 1
-            
-        if message.arbitration_id == CHEM_HWVERS_CAPACITY_SWVERS_ID:
+
+        if message.arbitration_id == CHEM_HWVERS_CAPACITY_SWVERS_ID and len(message.data) >= 6:
             self.remaining_capacity = int.from_bytes(message.data[4:6], 'little')
 
-        if message.arbitration_id == ALARM_WARNING_ID:
+        if message.arbitration_id == ALARM_WARNING_ID and len(message.data) >= 8:
             self.alarmBytes = message.data[0:4]
             bits = ''
             for byte in self.alarmBytes:
@@ -184,11 +176,3 @@ class CanBusMonitor(Listener, Instrument):
             for byte in self.warningBytes:
                 bits += '{0:0>8b}'.format(byte) + ' '
             self.warningBits = bits[:-1]
-
-
-
-    
-
-
-
-

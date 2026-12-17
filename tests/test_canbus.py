@@ -1,36 +1,167 @@
-from context import CanBusMonitor
-from time import sleep
+"""Tests for CanBusMonitor.
+
+These replay recorded frames. They never open a CAN interface and write no
+files. Run from the repository root:
+
+    python3 -m pytest tests
+"""
 import os
-from instrument_logger import InstrumentLogger
+
 import can
-from can.notifier import Notifier
 
-os.system("sudo rm *.csv")
-os.system("sudo /sbin/ip link set can0 up type can bitrate 250000")
+from context import CanBusMonitor
 
-
-try:         
-    csm = CanBusMonitor()
-    bus = can.interface.Bus(channel='can0', bustype='socketcan', bitrate=250000)         
-    notifier = Notifier(bus, [csm])
-    
-    logger = InstrumentLogger()
-    logger.addinstrument(csm)
-    csm.start()
-    sleep(3)
-
-    logger.start()
-    sleep(10)
-    logger.stop()
+DATA = os.path.join(os.path.dirname(__file__), 'data', 'engine_start_2022_bms.txt')
 
 
-    print("closing can connection")
-    notifier.stop()
-    bus.shutdown()
-    os.system("sudo /sbin/ip link set can0 down")
-            
-except KeyboardInterrupt:
-    print("closing can connection due to keyboard interrupt")
-    notifier.stop()
-    bus.shutdown()
-    os.system("sudo /sbin/ip link set can0 down")
+def frame(ident: str, payload: str) -> can.Message:
+    """Build a frame from text such as ('351', '15 01 F0 0A F0 0A EB 00')."""
+    return can.Message(
+        arbitration_id=int(ident, 16),
+        data=bytes(int(b, 16) for b in payload.split()),
+        is_extended_id=len(ident) > 3)
+
+
+def recorded_frames():
+    """BMS frames from a candump of an engine start (2022-06-16, REC Q).
+    Lines look like: can0  351   [8]  19 01 EF 0A EF 0A E7 00"""
+    with open(DATA) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 4 and parts[0] == 'can0':
+                yield frame(parts[1], ' '.join(parts[3:]))
+
+
+def test_no_value_before_the_first_frame():
+    bms = CanBusMonitor()
+    for param in bms.parameters:
+        assert bms.getmeasurement(param) == ''
+    assert set(bms.allmeasurements.values()) == {''}
+
+
+def test_columns_keep_their_order():
+    bms = CanBusMonitor()
+    assert bms.parameters == [
+        'rec-q-can.CVL.V',
+        'rec-q-can.CCL.A',
+        'rec-q-can.DVL.V',
+        'rec-q-can.DCL.A',
+        'rec-q-can.SOC.%',
+        'rec-q-can.SOH.%',
+        'rec-q-can.SOC_HR.%',
+        'rec-q-can.Battery Voltage.V',
+        'rec-q-can.Battery Current.A',
+        'rec-q-can.Battery Temp.C',
+        'rec-q-can.Min Cell Voltage.V',
+        'rec-q-can.Max Cell Voltage.V',
+        'rec-q-can.Min Temperature.C',
+        'rec-q-can.Max Temperature.C',
+        'rec-q-can.Rated Capacity.AH',
+        'rec-q-can.Remaining Capacity.AH',
+        'rec-q-can.Warning Bits.binary',
+        'rec-q-can.Alarm Bits.binary',
+    ]
+
+
+# Frames captured from the REC 2Q (serial 2Q-3288) on 2026-12-17.
+
+def test_2q_limits():
+    bms = CanBusMonitor()
+    bms(frame('351', '15 01 F0 0A F0 0A EB 00'))
+    assert bms.getmeasurement('rec-q-can.CVL.V') == '27.7'
+    assert bms.getmeasurement('rec-q-can.CCL.A') == '280.0'
+    assert bms.getmeasurement('rec-q-can.DCL.A') == '280.0'
+    assert bms.getmeasurement('rec-q-can.DVL.V') == '23.5'
+
+
+def test_2q_soc():
+    bms = CanBusMonitor()
+    bms(frame('355', '45 00 63 00 00 00'))
+    assert bms.getmeasurement('rec-q-can.SOC.%') == '69'
+    assert bms.getmeasurement('rec-q-can.SOH.%') == '99'
+
+
+def test_2q_voltage_current_temperature():
+    bms = CanBusMonitor()
+    bms(frame('356', '57 0A 46 00 AA 00'))
+    assert bms.getmeasurement('rec-q-can.Battery Voltage.V') == '26.47'
+    assert bms.getmeasurement('rec-q-can.Battery Current.A') == '7.0'
+    assert bms.getmeasurement('rec-q-can.Battery Temp.C') == '17.0'
+
+
+def test_2q_cell_voltages_and_temperatures():
+    bms = CanBusMonitor()
+    bms(frame('373', 'E9 0C F1 0C 20 01 22 01'))
+    assert bms.getmeasurement('rec-q-can.Min Cell Voltage.V') == '3.305'
+    assert bms.getmeasurement('rec-q-can.Max Cell Voltage.V') == '3.313'
+    assert bms.getmeasurement('rec-q-can.Min Temperature.C') == '15'
+    assert bms.getmeasurement('rec-q-can.Max Temperature.C') == '17'
+
+
+def test_2q_alarm_and_warning_bits():
+    bms = CanBusMonitor()
+    bms(frame('35A', 'A8 28 AA 80 A8 02 02 06'))
+    assert bms.getmeasurement('rec-q-can.Alarm Bits.binary') == '10101000 00101000 10101010 10000000'
+    assert bms.getmeasurement('rec-q-can.Warning Bits.binary') == '10101000 00000010 00000010 00000110'
+
+
+def test_discharge_current_is_negative():
+    bms = CanBusMonitor()
+    bms(frame('356', '32 0A EA FF 13 01'))
+    assert bms.getmeasurement('rec-q-can.Battery Current.A') == '-2.2'
+    assert bms.getmeasurement('rec-q-can.Battery Temp.C') == '27.5'
+
+
+def test_temperature_below_zero_is_negative_not_6550():
+    bms = CanBusMonitor()
+    bms(frame('356', '57 0A 46 00 CE FF'))  # 0xFFCE = -50 -> -5.0 C
+    assert bms.getmeasurement('rec-q-can.Battery Temp.C') == '-5.0'
+
+
+def test_capacity_frames():
+    bms = CanBusMonitor()
+    bms(frame('379', '2F 02 EA FF 13 01 00 00'))
+    bms(frame('35F', '00 00 02 08 2E 02 00 00'))
+    assert bms.getmeasurement('rec-q-can.Rated Capacity.AH') == '560'
+    assert bms.getmeasurement('rec-q-can.Remaining Capacity.AH') == '558'
+
+
+def test_short_frame_is_ignored():
+    bms = CanBusMonitor()
+    bms(frame('351', '15 01'))
+    bms(frame('35A', 'A8 28 AA 80'))
+    assert set(bms.allmeasurements.values()) == {''}
+
+
+def test_frames_from_other_devices_are_ignored():
+    bms = CanBusMonitor()
+    bms(frame('305', '00 00 00 00 00 00 00 00'))
+    bms(frame('19FEA380', '31 01 46 0A 02 00 7D 45'))
+    assert set(bms.allmeasurements.values()) == {''}
+
+
+def test_recording_of_an_engine_start():
+    bms = CanBusMonitor()
+    seen = {param: set() for param in bms.parameters}
+    count = 0
+    for msg in recorded_frames():
+        bms(msg)
+        count += 1
+        for param, value in bms.allmeasurements.items():
+            seen[param].add(value)
+    assert count == 669
+
+    def numbers(param):
+        return [float(v) for v in seen[param] if v != '']
+
+    assert numbers('rec-q-can.CVL.V') == [28.1]
+    assert numbers('rec-q-can.CCL.A') == [279.9]
+    assert numbers('rec-q-can.SOC.%') == [30.0]
+    assert max(numbers('rec-q-can.Battery Voltage.V')) == 26.11
+    assert min(numbers('rec-q-can.Battery Current.A')) == -3.3
+    assert numbers('rec-q-can.Battery Temp.C') == [27.5]
+    assert max(numbers('rec-q-can.Max Cell Voltage.V')) == 3.267
+    assert numbers('rec-q-can.Rated Capacity.AH') == [560.0]
+    assert numbers('rec-q-can.Remaining Capacity.AH') == [558.0]
+    # Every column got a value from this recording.
+    assert all(seen[param] - {''} for param in bms.parameters)
