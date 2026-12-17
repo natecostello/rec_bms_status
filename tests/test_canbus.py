@@ -57,7 +57,7 @@ def test_columns_keep_their_order():
         'rec-q-can.Min Temperature.C',
         'rec-q-can.Max Temperature.C',
         'rec-q-can.Rated Capacity.AH',
-        'rec-q-can.Remaining Capacity.AH',
+        'rec-q-can.Online Capacity.AH',
         'rec-q-can.Warning Bits.binary',
         'rec-q-can.Alarm Bits.binary',
         'rec-q-can.Min Cell Voltage ID.string',
@@ -186,7 +186,7 @@ def test_capacity_frames():
     bms(frame('379', '2F 02 EA FF 13 01 00 00'))
     bms(frame('35F', '00 00 02 08 2E 02 00 00'))
     assert bms.getmeasurement('rec-q-can.Rated Capacity.AH') == '560'
-    assert bms.getmeasurement('rec-q-can.Remaining Capacity.AH') == '558'
+    assert bms.getmeasurement('rec-q-can.Online Capacity.AH') == '558'
 
 
 def test_short_frame_is_ignored():
@@ -225,7 +225,7 @@ def test_recording_of_an_engine_start():
     assert numbers('rec-q-can.Battery Temp.C') == [27.5]
     assert max(numbers('rec-q-can.Max Cell Voltage.V')) == 3.267
     assert numbers('rec-q-can.Rated Capacity.AH') == [560.0]
-    assert numbers('rec-q-can.Remaining Capacity.AH') == [558.0]
+    assert numbers('rec-q-can.Online Capacity.AH') == [558.0]
     assert seen['rec-q-can.Serial.string'] - {''} == {'1Q-1845'}
     assert seen['rec-q-can.Modules OK.count'] - {''} == {'1'}
     # Every column got a value from this recording, except the

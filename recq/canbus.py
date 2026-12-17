@@ -68,7 +68,7 @@ class CanBusMonitor(Listener, Instrument):
         self.min_temperature = None
         self.max_temperature = None
         self.rated_capacity = None
-        self.remaining_capacity = None
+        self.online_capacity = None
         self.warningBytes = None
         self.alarmBytes = None
         self.warningBits = None
@@ -116,7 +116,7 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Min Temperature.C',
             self.name + '.Max Temperature.C',
             self.name + '.Rated Capacity.AH',
-            self.name + '.Remaining Capacity.AH',
+            self.name + '.Online Capacity.AH',
             self.name + '.Warning Bits.binary',
             self.name + '.Alarm Bits.binary',
             # Added after the columns above so their order is unchanged.
@@ -149,7 +149,7 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Min Temperature.C': self.min_temperature,
             self.name + '.Max Temperature.C': self.max_temperature,
             self.name + '.Rated Capacity.AH': self.rated_capacity,
-            self.name + '.Remaining Capacity.AH': self.remaining_capacity,
+            self.name + '.Online Capacity.AH': self.online_capacity,
             self.name + '.Warning Bits.binary': self.warningBits,
             self.name + '.Alarm Bits.binary': self.alarmBits,
             self.name + '.Min Cell Voltage ID.string': self.min_cell_voltage_id,
@@ -237,7 +237,11 @@ class CanBusMonitor(Listener, Instrument):
                 self.rated_capacity += 1
 
         if message.arbitration_id == CHEM_HWVERS_CAPACITY_SWVERS_ID and len(message.data) >= 6:
-            self.remaining_capacity = int.from_bytes(message.data[4:6], 'little')
+            # "Online capacity" in Victron's CAN-bus BMS protocol: the capacity
+            # that is installed and available, not the charge left. It does
+            # not follow SOC (558 Ah at 30 % SOC in 2022, 555 Ah at 71 % in
+            # 2026). Named "Remaining Capacity.AH" up to version 0.0.4.
+            self.online_capacity = int.from_bytes(message.data[4:6], 'little')
 
         if message.arbitration_id == ALARM_WARNING_ID and len(message.data) >= 8:
             self.alarmBytes = message.data[0:4]
