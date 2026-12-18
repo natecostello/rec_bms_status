@@ -57,9 +57,13 @@ ALARM_NAMES = (
 WARNING_NAMES = ALARM_NAMES[:13]
 
 
+NONE_ACTIVE = 'none active'
+
+
 def _active(four_bytes, names):
     """The names of the alarms or warnings that are active, joined with
-    "; ", or "None" when none is. A pair that reads 11, which the protocol
+    "; ", or "none active" when none is (not "None": tools such as pandas
+    read that word as a missing value). A pair that reads 11, which the protocol
     does not define, is listed with a question mark."""
     found = []
     for index, name in enumerate(names):
@@ -67,7 +71,7 @@ def _active(four_bytes, names):
         if pair in (0b01, 0b11):
             label = name or 'Reserved ' + str(index)
             found.append(label if pair == 0b01 else label + '?')
-    return '; '.join(found) or 'None'
+    return '; '.join(found) or NONE_ACTIVE
 
 
 def _count(two_bytes):

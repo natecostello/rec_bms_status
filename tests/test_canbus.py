@@ -231,8 +231,8 @@ def test_recording_of_an_engine_start():
     assert numbers('rec-q-can.Online Capacity.AH') == [558.0]
     assert seen['rec-q-can.Serial.string'] - {''} == {'1Q-1845'}
     assert seen['rec-q-can.Firmware Version.string'] - {''} == {'2.8'}
-    assert seen['rec-q-can.Alarms.string'] - {''} == {'None'}
-    assert seen['rec-q-can.Warnings.string'] - {''} == {'None'}
+    assert seen['rec-q-can.Alarms.string'] - {''} == {'none active'}
+    assert seen['rec-q-can.Warnings.string'] - {''} == {'none active'}
     assert seen['rec-q-can.Modules OK.count'] - {''} == {'1'}
     # Every column got a value from this recording, except the
     # high-resolution SOC, which the REC Q sent as zero.
@@ -270,8 +270,8 @@ def test_2q_alarm_frames_have_nothing_active_in_either_current_direction():
     bms = CanBusMonitor()
     for data in ('A8 28 AA 80 A8 02 02 06', 'A8 A8 A8 80 A8 82 00 06'):
         bms(frame('35A', data))
-        assert bms.getmeasurement('rec-q-can.Alarms.string') == 'None'
-        assert bms.getmeasurement('rec-q-can.Warnings.string') == 'None'
+        assert bms.getmeasurement('rec-q-can.Alarms.string') == 'none active'
+        assert bms.getmeasurement('rec-q-can.Warnings.string') == 'none active'
 
 
 def test_active_alarms_and_warnings_are_named():
@@ -292,13 +292,13 @@ def test_every_alarm_name_is_at_its_place():
         bms = CanBusMonitor()
         bms(frame('35A', ' '.join('{:02X}'.format(b) for b in data)))
         assert bms.getmeasurement('rec-q-can.Alarms.string') == name
-        assert bms.getmeasurement('rec-q-can.Warnings.string') == 'None'
+        assert bms.getmeasurement('rec-q-can.Warnings.string') == 'none active'
 
 
 def test_system_status_and_reserved_warning_bits_are_not_warnings():
     bms = CanBusMonitor()
     bms(frame('35A', 'AA AA AA AA AA AA AA 56'))  # byte 7: 01 01 01 10
-    assert bms.getmeasurement('rec-q-can.Warnings.string') == 'None'
+    assert bms.getmeasurement('rec-q-can.Warnings.string') == 'none active'
 
 
 def test_an_undefined_pair_is_listed_with_a_question_mark():
@@ -313,3 +313,12 @@ def test_firmware_version():
     assert bms.getmeasurement('rec-q-can.Firmware Version.string') == '1.7'
     bms(frame('35F', '00 00 02 08 2E 02 00 00'))
     assert bms.getmeasurement('rec-q-can.Firmware Version.string') == '2.8'
+
+
+def test_the_word_for_nothing_active_is_not_one_pandas_reads_as_missing():
+    from recq.canbus import NONE_ACTIVE
+    # pandas.read_csv default missing-value words (its documentation).
+    missing = {'', '#N/A', '#N/A N/A', '#NA', '-1.#IND', '-1.#QNAN', '-NaN', '-nan',
+               '1.#IND', '1.#QNAN', '<NA>', 'N/A', 'NA', 'NULL', 'NaN', 'None', 'n/a',
+               'nan', 'null'}
+    assert NONE_ACTIVE not in missing
