@@ -37,6 +37,39 @@ SERIAL_NUMBER_REST_ID =             0x381
 KELVN_TO_C = 273 # rounded
 
 
+# Frame 0x35A: four bytes of alarms, then four bytes of warnings, two bits
+# each, in this order from byte 0 bits 0+1 upwards. Names are from Victron's
+# "CAN-bus BMS Protocol" table; None marks a pair that table calls reserved.
+# In each pair the lower bit means active and the upper bit means not
+# active: 01 active, 10 OK, 00 not reported. The Victron pages seen do not
+# state this; it is how diyBMS (victron_canbus.cpp) builds the frame and
+# what dfch/BydCanProtocol observed on a BYD battery ("AA" = all OK).
+ALARM_NAMES = (
+    'General', 'High voltage', 'Low voltage', 'High temperature',
+    'Low temperature', 'High temperature charge', 'Low temperature charge', 'High current',
+    'High charge current', 'Contactor', 'Short circuit', 'BMS internal',
+    'Cell imbalance', None, None, None,
+)
+# The warnings follow the same order. In the last byte only the first pair
+# (cell imbalance) is a warning: bits 2+3 are "system status (online/
+# offline)", whose encoding is not known (the REC 2Q sends 01 there while
+# running), and the rest is reserved. Those pairs are not decoded.
+WARNING_NAMES = ALARM_NAMES[:13]
+
+
+def _active(four_bytes, names):
+    """The names of the alarms or warnings that are active, joined with
+    "; ", or "None" when none is. A pair that reads 11, which the protocol
+    does not define, is listed with a question mark."""
+    found = []
+    for index, name in enumerate(names):
+        pair = (four_bytes[index // 4] >> (2 * (index % 4))) & 0b11
+        if pair in (0b01, 0b11):
+            label = name or 'Reserved ' + str(index)
+            found.append(label if pair == 0b01 else label + '?')
+    return '; '.join(found) or 'None'
+
+
 def _count(two_bytes):
     """A module count, or None for 0xFFFF, which the protocol uses for a
     field the battery does not support."""
@@ -89,6 +122,9 @@ class CanBusMonitor(Listener, Instrument):
         self.modules_blocking_discharge = None
         self.modules_offline = None
         self.serial_number = None
+        self.alarms_active = None
+        self.warnings_active = None
+        self.firmware_version = None
         self._serial_first = None
         self._serial_rest = None
 
@@ -137,7 +173,10 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Modules Blocking Charge.count',
             self.name + '.Modules Blocking Discharge.count',
             self.name + '.Modules Offline.count',
-            self.name + '.Serial.string']
+            self.name + '.Serial.string',
+            self.name + '.Alarms.string',
+            self.name + '.Warnings.string',
+            self.name + '.Firmware Version.string']
     
     def getmeasurement(self, name: str) -> str:
         """Required for Instrument. An empty string means no frame has
@@ -170,6 +209,9 @@ class CanBusMonitor(Listener, Instrument):
             self.name + '.Modules Blocking Discharge.count': self.modules_blocking_discharge,
             self.name + '.Modules Offline.count': self.modules_offline,
             self.name + '.Serial.string': self.serial_number,
+            self.name + '.Alarms.string': self.alarms_active,
+            self.name + '.Warnings.string': self.warnings_active,
+            self.name + '.Firmware Version.string': self.firmware_version,
         }
         value = values.get(name)
         return '' if value is None else str(value)
@@ -259,6 +301,10 @@ class CanBusMonitor(Listener, Instrument):
             # not follow SOC (558 Ah at 30 % SOC in 2022, 555 Ah at 71 % in
             # 2026). Named "Remaining Capacity.AH" up to version 0.0.4.
             self.online_capacity = int.from_bytes(message.data[4:6], 'little')
+            # Two bytes, most significant first. Shown as "major.minor" with
+            # both bytes read as plain numbers (1.7 for the bytes 01 07). How
+            # REC encodes a minor version above 9 is not known.
+            self.firmware_version = str(message.data[2]) + '.' + str(message.data[3])
 
         if message.arbitration_id == ALARM_WARNING_ID and len(message.data) >= 8:
             self.alarmBytes = message.data[0:4]
@@ -272,3 +318,6 @@ class CanBusMonitor(Listener, Instrument):
             for byte in self.warningBytes:
                 bits += '{0:0>8b}'.format(byte) + ' '
             self.warningBits = bits[:-1]
+
+            self.alarms_active = _active(self.alarmBytes, ALARM_NAMES)
+            self.warnings_active = _active(self.warningBytes, WARNING_NAMES)
