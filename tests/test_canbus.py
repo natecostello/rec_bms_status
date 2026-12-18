@@ -69,6 +69,9 @@ def test_columns_keep_their_order():
         'rec-q-can.Modules Blocking Discharge.count',
         'rec-q-can.Modules Offline.count',
         'rec-q-can.Serial.string',
+        'rec-q-can.Alarms.string',
+        'rec-q-can.Warnings.string',
+        'rec-q-can.Firmware Version.string',
     ]
 
 
@@ -227,6 +230,9 @@ def test_recording_of_an_engine_start():
     assert numbers('rec-q-can.Rated Capacity.AH') == [560.0]
     assert numbers('rec-q-can.Online Capacity.AH') == [558.0]
     assert seen['rec-q-can.Serial.string'] - {''} == {'1Q-1845'}
+    assert seen['rec-q-can.Firmware Version.string'] - {''} == {'2.8'}
+    assert seen['rec-q-can.Alarms.string'] - {''} == {'None'}
+    assert seen['rec-q-can.Warnings.string'] - {''} == {'None'}
     assert seen['rec-q-can.Modules OK.count'] - {''} == {'1'}
     # Every column got a value from this recording, except the
     # high-resolution SOC, which the REC Q sent as zero.
@@ -258,3 +264,52 @@ def test_module_count_not_supported_is_empty():
     assert bms.getmeasurement('rec-q-can.Modules Blocking Charge.count') == ''
     assert bms.getmeasurement('rec-q-can.Modules Blocking Discharge.count') == ''
     assert bms.getmeasurement('rec-q-can.Modules Offline.count') == '0'
+
+
+def test_2q_alarm_frames_have_nothing_active_in_either_current_direction():
+    bms = CanBusMonitor()
+    for data in ('A8 28 AA 80 A8 02 02 06', 'A8 A8 A8 80 A8 82 00 06'):
+        bms(frame('35A', data))
+        assert bms.getmeasurement('rec-q-can.Alarms.string') == 'None'
+        assert bms.getmeasurement('rec-q-can.Warnings.string') == 'None'
+
+
+def test_active_alarms_and_warnings_are_named():
+    bms = CanBusMonitor()
+    # Alarms: high voltage (byte 0 bits 2+3) and cell imbalance (byte 3
+    # bits 0+1) active, the rest OK. Warnings: high charge current (byte 6
+    # bits 0+1) active.
+    bms(frame('35A', 'A6 AA AA A9 AA AA A9 AA'))
+    assert bms.getmeasurement('rec-q-can.Alarms.string') == 'High voltage; Cell imbalance'
+    assert bms.getmeasurement('rec-q-can.Warnings.string') == 'High charge current'
+
+
+def test_every_alarm_name_is_at_its_place():
+    from recq.canbus import ALARM_NAMES
+    for index, name in enumerate(ALARM_NAMES[:13]):
+        data = [0xAA] * 8
+        data[index // 4] = 0xAA & ~(0b11 << (2 * (index % 4))) | (0b01 << (2 * (index % 4)))
+        bms = CanBusMonitor()
+        bms(frame('35A', ' '.join('{:02X}'.format(b) for b in data)))
+        assert bms.getmeasurement('rec-q-can.Alarms.string') == name
+        assert bms.getmeasurement('rec-q-can.Warnings.string') == 'None'
+
+
+def test_system_status_and_reserved_warning_bits_are_not_warnings():
+    bms = CanBusMonitor()
+    bms(frame('35A', 'AA AA AA AA AA AA AA 56'))  # byte 7: 01 01 01 10
+    assert bms.getmeasurement('rec-q-can.Warnings.string') == 'None'
+
+
+def test_an_undefined_pair_is_listed_with_a_question_mark():
+    bms = CanBusMonitor()
+    bms(frame('35A', 'AB AA AA EA AA AA AA AA'))  # general = 11, reserved 15 = 11
+    assert bms.getmeasurement('rec-q-can.Alarms.string') == 'General?; Reserved 15?'
+
+
+def test_firmware_version():
+    bms = CanBusMonitor()
+    bms(frame('35F', '00 00 01 07 2B 02 00 00'))
+    assert bms.getmeasurement('rec-q-can.Firmware Version.string') == '1.7'
+    bms(frame('35F', '00 00 02 08 2E 02 00 00'))
+    assert bms.getmeasurement('rec-q-can.Firmware Version.string') == '2.8'
